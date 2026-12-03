@@ -1,6 +1,6 @@
 # Smart Campus — Room Availability Checker
 
-**Software Engineering — Practice Work #11**
+**Software Engineering — Practice Work **
 
 **Topic:** AI-driven Software Engineering
 
