@@ -115,16 +115,16 @@ describe('validateInterval', () => {
     expect(result).toEqual({ available: true });
   });
 
-  it('rejects duration over 120 minutes', () => {
+  it('rejects a 121-minute booking request with a clear validation message', () => {
     const req = { roomId: 'ra', start: 600, end: 721, currentTime: 500 };
     const reason = expectFail(validateInterval(req));
-    expect(reason).toBe('Booking cannot be longer than 120 minutes.');
+    expect(reason).toBe('Booking duration cannot exceed 120 minutes. Please choose a shorter time slot.');
   });
 
   it('rejects full-day booking (0–1440) because duration exceeds 120 minutes', () => {
     const req = { roomId: 'ra', start: 0, end: 1440, currentTime: -1 };
     const reason = expectFail(validateInterval(req));
-    expect(reason).toBe('Booking cannot be longer than 120 minutes.');
+    expect(reason).toBe('Booking duration cannot exceed 120 minutes. Please choose a shorter time slot.');
   });
 });
 
@@ -259,7 +259,7 @@ describe('checkAvailability', () => {
         bookings,
       ),
     );
-    expect(reason).toBe('Booking cannot be longer than 120 minutes.');
+    expect(reason).toBe('Booking duration cannot exceed 120 minutes. Please choose a shorter time slot.');
   });
 
   it('prioritises blocked room check over invalid interval', () => {

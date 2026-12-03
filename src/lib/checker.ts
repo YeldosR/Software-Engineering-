@@ -25,7 +25,7 @@ export function validateInterval(req: CheckRequest): CheckResult {
   }
   // AC2: no booking longer than 120 minutes
   if (req.end - req.start > 120) {
-    return { available: false, reason: 'Booking cannot be longer than 120 minutes.' };
+    return { available: false, reason: 'Booking duration cannot exceed 120 minutes. Please choose a shorter time slot.' };
   }
   return { available: true };
 }

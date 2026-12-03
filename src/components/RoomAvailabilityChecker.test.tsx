@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import RoomAvailabilityChecker from '@/components/RoomAvailabilityChecker';
+import { SAFE_EXPLANATION_ERROR, type LlmAdapter } from '@/lib/explainer';
 
 function roomSelect() {
   return screen.getByRole('combobox', { name: 'Room' });
@@ -177,5 +178,24 @@ describe('RoomAvailabilityChecker UI', () => {
     // Confirmed status and explanation coexist independently
     expect(screen.getByText('Unavailable')).toBeTruthy();
     expect(screen.getByText('AI explanation')).toBeTruthy();
+  });
+
+  it('keeps the confirmed availability status when the simulated mock adapter fails', async () => {
+    cleanup();
+    const simulatedMockFailure: LlmAdapter = async () => {
+      throw new Error('simulated mock adapter failure');
+    };
+    render(<RoomAvailabilityChecker explanationAdapter={simulatedMockFailure} />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Check availability' }));
+    expect(screen.getByText('Unavailable')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /Explain availability/ }));
+
+    const explanation = await screen.findByRole('status', { name: 'Availability explanation' });
+    expect(screen.getByText('Unavailable')).toBeTruthy();
+    expect(screen.queryByText('Available')).toBeNull();
+    expect(within(explanation).getByText('Explanation unavailable')).toBeTruthy();
+    expect(within(explanation).getByText(SAFE_EXPLANATION_ERROR)).toBeTruthy();
   });
 });
