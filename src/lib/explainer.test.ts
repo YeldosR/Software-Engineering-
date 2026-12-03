@@ -1,9 +1,13 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   classifyReason,
+  explainWithFallback,
   explainAvailabilitySync,
+  MAX_ROOM_LABEL_LENGTH,
   mockLlmAdapter,
+  SAFE_EXPLANATION_ERROR,
   type ExplainInput,
+  type LlmAdapter,
 } from './explainer';
 
 const baseInput = (overrides: Partial<ExplainInput>): ExplainInput => ({
@@ -32,7 +36,7 @@ describe('classifyReason', () => {
   });
 
   it('classifies a too-long booking', () => {
-    expect(classifyReason({ available: false, reason: 'Booking cannot be longer than 120 minutes.' })).toBe('too_long');
+    expect(classifyReason({ available: false, reason: 'Booking duration cannot exceed 120 minutes. Please choose a shorter time slot.' })).toBe('too_long');
   });
 
   it('classifies an overlap', () => {
@@ -49,6 +53,8 @@ describe('classifyReason', () => {
 });
 
 describe('explainAvailabilitySync', () => {
+  afterEach(() => vi.useRealTimers());
+
   it('returns an explanation for an available room', () => {
     const res = explainAvailabilitySync(baseInput({}));
     expect(res.ok).toBe(true);
@@ -89,7 +95,7 @@ describe('explainAvailabilitySync', () => {
       baseInput({ result: { available: false, reason: 'Room C310 is currently blocked.' } }),
       baseInput({ result: { available: false, reason: 'Invalid interval: must have 0 ≤ start < end ≤ 1440.' } }),
       baseInput({ result: { available: false, reason: 'Start time must be after the current time.' } }),
-      baseInput({ result: { available: false, reason: 'Booking cannot be longer than 120 minutes.' } }),
+      baseInput({ result: { available: false, reason: 'Booking duration cannot exceed 120 minutes. Please choose a shorter time slot.' } }),
       baseInput({ result: { available: false, reason: 'Overlaps existing booking "Morning Class" (09:00–10:30).' } }),
       baseInput({ result: { available: false, reason: 'Selected room does not exist.' } }),
       baseInput({ result: { available: false, reason: 'Something unexpected happened.' } }),
@@ -113,6 +119,25 @@ describe('explainAvailabilitySync', () => {
     const res = explainAvailabilitySync(baseInput({ roomLabel: '' }));
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error).toContain('required');
+  });
+
+  it('accepts a room label at the maximum boundary length', () => {
+    const res = explainAvailabilitySync(baseInput({ roomLabel: 'R'.repeat(MAX_ROOM_LABEL_LENGTH) }));
+    expect(res.ok).toBe(true);
+  });
+
+  it('rejects a room label over the maximum length', () => {
+    const res = explainAvailabilitySync(baseInput({ roomLabel: 'R'.repeat(MAX_ROOM_LABEL_LENGTH + 1) }));
+    expect(res).toEqual({ ok: false, error: `Room label must be ${MAX_ROOM_LABEL_LENGTH} characters or fewer.` });
+  });
+
+  it.each([
+    ['whitespace-only room label', { roomLabel: '   ' }],
+    ['malformed start time', { startLabel: '9:00' }],
+    ['malformed end time', { endLabel: '24:01' }],
+    ['control character in room label', { roomLabel: 'A101\n' }],
+  ])('rejects %s', (_case, fields) => {
+    expect(explainAvailabilitySync(baseInput(fields)).ok).toBe(false);
   });
 
   it('returns an error when start label is missing', () => {
@@ -151,5 +176,35 @@ describe('mockLlmAdapter', () => {
   it('resolves with an error result for empty input', async () => {
     const res = await mockLlmAdapter(null as unknown as ExplainInput);
     expect(res.ok).toBe(false);
+  });
+});
+
+describe('explainWithFallback', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('returns a safe fallback when the simulated mock adapter rejects', async () => {
+    const simulatedMockFailure: LlmAdapter = async () => {
+      throw new Error('simulated mock adapter failure');
+    };
+    await expect(explainWithFallback(baseInput({}), simulatedMockFailure)).resolves.toEqual({
+      ok: false,
+      error: SAFE_EXPLANATION_ERROR,
+    });
+  });
+
+  it('returns a safe fallback when the simulated mock adapter exceeds the timeout', async () => {
+    vi.useFakeTimers();
+    const simulatedSlowMock: LlmAdapter = () => new Promise(() => {});
+    const pending = explainWithFallback(baseInput({}), simulatedSlowMock, 25);
+    await vi.advanceTimersByTimeAsync(25);
+    await expect(pending).resolves.toEqual({ ok: false, error: SAFE_EXPLANATION_ERROR });
+  });
+
+  it('normalizes an adapter error result to the safe fallback', async () => {
+    const simulatedMockError: LlmAdapter = async () => ({ ok: false, error: 'internal details' });
+    await expect(explainWithFallback(baseInput({}), simulatedMockError)).resolves.toEqual({
+      ok: false,
+      error: SAFE_EXPLANATION_ERROR,
+    });
   });
 });
